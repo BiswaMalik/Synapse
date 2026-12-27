@@ -44,6 +44,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: SynapseMind ${{ github.ref_name }} (Windows Desktop App)
+          body: |
+            Installable Windows desktop app wrapping SynapseMind (`index.html`) as a native Electron app.
+
+            ### Downloads
+            - **SynapseMind-Setup-*.exe** — Standard Windows Setup Wizard installer (Desktop & Start Menu shortcuts, clean Apps & Features uninstaller).
+            - **SynapseMind-Portable-*.exe** — Zero-install portable executable (double-click to run).
           files: |
             dist/SynapseMind-Setup-*.exe
             dist/SynapseMind-Portable-*.exe

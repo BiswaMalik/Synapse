@@ -8,9 +8,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "build:win": "electron-builder --win nsis --x64",
-    "build:portable": "electron-builder --win portable --x64",
-    "build:win:all": "electron-builder --win nsis portable --x64"
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:portable": "electron-builder --win portable --x64 --publish never",
+    "build:win:all": "electron-builder --win nsis portable --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^35.2.0",
