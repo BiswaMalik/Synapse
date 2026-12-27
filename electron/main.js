@@ -1,10 +1,14 @@
+const fs = require('fs');
 const path = require('path');
 const {
   app,
   BrowserWindow,
   Menu,
+  Notification,
+  Tray,
   dialog,
   ipcMain,
+  nativeImage,
   screen,
   session,
   shell,
@@ -12,8 +16,13 @@ const {
 const { startLocalServer } = require('./server');
 const {
   STORAGE_PREFIX,
+  formatLocalDate,
+  getSnapshotsDir,
+  loadDesktopSettings,
+  saveDesktopSettings,
   loadStorageMirror,
   saveStorageMirror,
+  countDueFromMirror,
   loadWindowState,
   saveWindowState,
 } = require('./storage');
@@ -32,20 +41,53 @@ if (!gotLock) {
   app.quit();
 }
 
+const startedHidden = process.argv.includes('--hidden');
+
 let mainWindow = null;
+let tray = null;
 let localServer = null;
 let appOrigin = '';
 let mirrorTimer = null;
+let reminderTimer = null;
+let isQuitting = false;
+let desktopSettings = null;
+let liveStatus = { dueCount: 0, readDueCount: 0, totalNodes: 0, streak: 0 };
 
 function getAppIconPath() {
   const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
   return path.join(__dirname, '..', 'assets', iconFile);
 }
 
+function getPngIconPath() {
+  return path.join(__dirname, '..', 'assets', 'icon.png');
+}
+
 function getChromeLikeUserAgent(defaultUa) {
   return defaultUa
     .replace(/\sElectron\/[^\s]+/g, '')
     .replace(/\sSynapseMind\/[^\s]+/g, '');
+}
+
+function applyStartupSetting(enabled) {
+  if (process.platform !== 'win32' && process.platform !== 'darwin') return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      args: ['--hidden'],
+    });
+  } catch {
+    // Ignore when running unpacked in development without OS registration
+  }
+}
+
+function showMainWindow(action) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (action) {
+    mainWindow.webContents.send('synapse:action', action);
+  }
 }
 
 async function syncMirrorFromRenderer(win) {
@@ -71,17 +113,163 @@ async function syncMirrorFromRenderer(win) {
   }
 }
 
+function openSnapshotsFolder() {
+  const dir = getSnapshotsDir(app.getPath('userData'));
+  fs.mkdirSync(dir, { recursive: true });
+  shell.openPath(dir);
+}
+
+function updateDesktopSetting(patch) {
+  const userDataDir = app.getPath('userData');
+  desktopSettings = { ...desktopSettings, ...patch };
+  saveDesktopSettings(userDataDir, desktopSettings);
+  if (Object.prototype.hasOwnProperty.call(patch, 'launchAtStartup')) {
+    applyStartupSetting(desktopSettings.launchAtStartup);
+  }
+  updateTrayMenu();
+  buildAppMenu();
+}
+
+function formatDueSummary(status) {
+  const parts = [];
+  if (status.dueCount > 0) {
+    parts.push(`${status.dueCount} review${status.dueCount === 1 ? '' : 's'} due`);
+  }
+  if (status.readDueCount > 0) {
+    parts.push(`${status.readDueCount} to read`);
+  }
+  return parts.length ? parts.join(' · ') : 'All caught up';
+}
+
+function checkBackgroundReminder() {
+  if (!desktopSettings || !desktopSettings.backgroundReminders) return;
+  if (!Notification.isSupported()) return;
+
+  const userDataDir = app.getPath('userData');
+  const today = formatLocalDate();
+  if (desktopSettings.lastNotifiedDate === today) return;
+
+  const stats = liveStatus.totalNodes > 0 ? liveStatus : countDueFromMirror(userDataDir);
+  if (stats.dueCount <= 0 && stats.readDueCount <= 0) return;
+
+  const lines = [];
+  if (stats.dueCount > 0) {
+    lines.push(`${stats.dueCount} topic${stats.dueCount === 1 ? '' : 's'} due for review today.`);
+  }
+  if (stats.readDueCount > 0) {
+    lines.push(`${stats.readDueCount} unread topic${stats.readDueCount === 1 ? '' : 's'} planned for today.`);
+  }
+
+  const notif = new Notification({
+    title: `${APP_NAME} — Daily Review Reminder`,
+    body: lines.join(' '),
+    icon: getPngIconPath(),
+  });
+  notif.on('click', () => {
+    showMainWindow('open-review');
+  });
+  notif.show();
+
+  desktopSettings.lastNotifiedDate = today;
+  saveDesktopSettings(userDataDir, desktopSettings);
+}
+
+function updateTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  const dueLabel =
+    liveStatus.dueCount > 0
+      ? `Start Review (${liveStatus.dueCount} due)`
+      : 'Open Review Session';
+
+  tray.setToolTip(`${APP_NAME} — ${formatDueSummary(liveStatus)}`);
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `Open ${APP_NAME}`,
+      click: () => showMainWindow(),
+    },
+    {
+      label: dueLabel,
+      click: () => showMainWindow('open-review'),
+    },
+    {
+      label: 'Add New Topic',
+      click: () => showMainWindow('new-topic'),
+    },
+    { type: 'separator' },
+    {
+      label: 'Launch at Windows Startup',
+      type: 'checkbox',
+      checked: Boolean(desktopSettings && desktopSettings.launchAtStartup),
+      click: (item) => updateDesktopSetting({ launchAtStartup: item.checked }),
+    },
+    {
+      label: 'Minimize to Tray on Close',
+      type: 'checkbox',
+      checked: Boolean(desktopSettings && desktopSettings.minimizeToTray),
+      click: (item) => updateDesktopSetting({ minimizeToTray: item.checked }),
+    },
+    {
+      label: 'Background Daily Reminders',
+      type: 'checkbox',
+      checked: Boolean(desktopSettings && desktopSettings.backgroundReminders),
+      click: (item) => updateDesktopSetting({ backgroundReminders: item.checked }),
+    },
+    { type: 'separator' },
+    {
+      label: 'Open Daily Snapshots Folder',
+      click: openSnapshotsFolder,
+    },
+    {
+      label: 'Open Data Folder',
+      click: () => shell.openPath(app.getPath('userData')),
+    },
+    { type: 'separator' },
+    {
+      label: `Quit ${APP_NAME}`,
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    const iconImg = nativeImage.createFromPath(getAppIconPath());
+    tray = new Tray(process.platform === 'win32' ? iconImg : iconImg.resize({ width: 16, height: 16 }));
+    tray.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isVisible() && mainWindow.isFocused()) {
+        mainWindow.hide();
+      } else {
+        showMainWindow();
+      }
+    });
+    tray.on('double-click', () => showMainWindow());
+    updateTrayMenu();
+  } catch {
+    tray = null;
+  }
+}
+
 function buildAppMenu() {
   const template = [
     {
       label: 'File',
       submenu: [
         {
-          label: 'Open Data Folder',
-          click: () => {
-            shell.openPath(app.getPath('userData'));
-          },
+          label: 'New Topic',
+          click: () => showMainWindow('new-topic'),
         },
+        {
+          label: 'Start Review',
+          click: () => showMainWindow('open-review'),
+        },
+        { type: 'separator' },
         {
           label: 'Save Local Backup Now',
           click: async () => {
@@ -90,22 +278,55 @@ function buildAppMenu() {
               dialog.showMessageBox(mainWindow, {
                 type: 'info',
                 title: APP_NAME,
-                message: 'Local backup saved',
+                message: 'Local backup & daily snapshot saved',
                 detail: `Saved to:\n${app.getPath('userData')}`,
               });
             }
           },
         },
+        {
+          label: 'Open Daily Snapshots Folder',
+          click: openSnapshotsFolder,
+        },
+        {
+          label: 'Open Data Folder',
+          click: () => shell.openPath(app.getPath('userData')),
+        },
         { type: 'separator' },
-        { role: 'quit' },
+        {
+          label: 'Launch at Windows Startup',
+          type: 'checkbox',
+          checked: Boolean(desktopSettings && desktopSettings.launchAtStartup),
+          click: (item) => updateDesktopSetting({ launchAtStartup: item.checked }),
+        },
+        {
+          label: 'Minimize to Tray on Close',
+          type: 'checkbox',
+          checked: Boolean(desktopSettings && desktopSettings.minimizeToTray),
+          click: (item) => updateDesktopSetting({ minimizeToTray: item.checked }),
+        },
+        {
+          label: 'Background Daily Reminders',
+          type: 'checkbox',
+          checked: Boolean(desktopSettings && desktopSettings.backgroundReminders),
+          click: (item) => updateDesktopSetting({ backgroundReminders: item.checked }),
+        },
+        { type: 'separator' },
+        {
+          label: `Quit ${APP_NAME}`,
+          accelerator: 'Alt+F4',
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
       ],
     },
     {
+      // Keep Cut/Copy/Paste/Select All; omit Undo/Redo accelerators here so Ctrl+Z/Ctrl+Y
+      // work natively in inputs AND trigger SynapseMind's graph undo/redo outside inputs.
       label: 'Edit',
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
-        { type: 'separator' },
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
@@ -115,8 +336,21 @@ function buildAppMenu() {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
+        {
+          label: 'Fit All Neurons',
+          click: () => showMainWindow('fit-view'),
+        },
+        { type: 'separator' },
+        {
+          label: 'Reload',
+          accelerator: 'F5',
+          click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.reload(),
+        },
+        {
+          label: 'Force Reload',
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.reloadIgnoringCache(),
+        },
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
@@ -142,6 +376,7 @@ function buildAppMenu() {
                 '',
                 `Local origin: ${appOrigin}`,
                 `Data folder: ${app.getPath('userData')}`,
+                `Daily snapshots: ${getSnapshotsDir(app.getPath('userData'))}`,
               ].join('\n'),
             });
           },
@@ -155,7 +390,6 @@ function buildAppMenu() {
 function configureSession(origin) {
   const ses = session.defaultSession;
 
-  // Allow notifications and clipboard access for SynapseMind's local origin
   const allowedPermissions = new Set([
     'notifications',
     'clipboard-read',
@@ -180,7 +414,6 @@ function configureSession(origin) {
     }
   });
 
-  // Native Save As dialog for JSON backups and .ics calendar exports
   ses.on('will-download', (_event, item) => {
     const filename = item.getFilename() || 'SynapseMind-export';
     const ext = path.extname(filename).toLowerCase();
@@ -217,10 +450,14 @@ async function createWindow() {
   localServer = started.server;
   appOrigin = `http://localhost:${started.port}`;
 
+  const userDataDir = app.getPath('userData');
+  desktopSettings = loadDesktopSettings(userDataDir);
+  liveStatus = { ...liveStatus, ...countDueFromMirror(userDataDir) };
+
   configureSession(appOrigin);
   buildAppMenu();
+  createTray();
 
-  const userDataDir = app.getPath('userData');
   const winState = loadWindowState(userDataDir, screen.getAllDisplays());
 
   mainWindow = new BrowserWindow({
@@ -244,12 +481,13 @@ async function createWindow() {
     },
   });
 
-  if (winState.isMaximized) {
+  if (winState.isMaximized && !startedHidden) {
     mainWindow.maximize();
   }
 
   mainWindow.once('ready-to-show', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!startedHidden) {
       mainWindow.show();
     }
   });
@@ -276,7 +514,7 @@ async function createWindow() {
     }
   });
 
-  // Handle popups: permit Google OAuth popups; open other external links in default browser
+  // Handle popups: permit Google OAuth popups; open Markdown/external links in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isGoogleAuthUrl(url)) {
       return {
@@ -319,7 +557,7 @@ async function createWindow() {
     }
   });
 
-  // Persist window geometry (debounced) and mirror localStorage safely to disk
+  // Persist window geometry (debounced) and mirror localStorage + snapshots safely to disk
   let boundsTimer = null;
   const scheduleSaveBounds = () => {
     clearTimeout(boundsTimer);
@@ -335,6 +573,26 @@ async function createWindow() {
   mainWindow.on('close', (event) => {
     clearTimeout(boundsTimer);
     saveWindowState(userDataDir, mainWindow);
+
+    // Minimize to System Tray on X click unless quitting or disabled in File/Tray menu
+    if (!isQuitting && tray && desktopSettings && desktopSettings.minimizeToTray) {
+      event.preventDefault();
+      syncMirrorFromRenderer(mainWindow);
+      mainWindow.hide();
+      if (!desktopSettings.trayNoticeShown) {
+        desktopSettings.trayNoticeShown = true;
+        saveDesktopSettings(userDataDir, desktopSettings);
+        if (Notification.isSupported()) {
+          new Notification({
+            title: `${APP_NAME} is still running`,
+            body: 'Minimized to the System Tray so daily review reminders keep working. Right-click the tray icon to quit.',
+            icon: getPngIconPath(),
+          }).show();
+        }
+      }
+      return;
+    }
+
     if (!closingWithSync) {
       event.preventDefault();
       closingWithSync = true;
@@ -355,6 +613,10 @@ async function createWindow() {
     syncMirrorFromRenderer(mainWindow);
   }, 30000);
 
+  // Check for daily background reminders 15s after launch and every 15 minutes thereafter
+  setTimeout(checkBackgroundReminder, 15000);
+  reminderTimer = setInterval(checkBackgroundReminder, 15 * 60 * 1000);
+
   await mainWindow.loadURL(started.url);
 }
 
@@ -362,11 +624,28 @@ ipcMain.on('synapse:get-mirror', (event) => {
   event.returnValue = loadStorageMirror(app.getPath('userData'));
 });
 
-app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+ipcMain.on('synapse:status', (_event, stats) => {
+  if (!stats || typeof stats !== 'object') return;
+  liveStatus = {
+    dueCount: Number(stats.dueCount) || 0,
+    readDueCount: Number(stats.readDueCount) || 0,
+    totalNodes: Number(stats.totalNodes) || 0,
+    streak: Number(stats.streak) || 0,
+  };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle(
+      liveStatus.dueCount > 0 ? `${APP_NAME} (${liveStatus.dueCount} due)` : APP_NAME
+    );
   }
+  updateTrayMenu();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
+app.on('second-instance', () => {
+  showMainWindow();
 });
 
 app.whenReady().then(() => {
@@ -381,6 +660,14 @@ app.on('window-all-closed', () => {
   if (mirrorTimer) {
     clearInterval(mirrorTimer);
     mirrorTimer = null;
+  }
+  if (reminderTimer) {
+    clearInterval(reminderTimer);
+    reminderTimer = null;
+  }
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
   }
   if (localServer) {
     localServer.close();

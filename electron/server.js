@@ -9,10 +9,17 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
+const ALLOWED_FONTS = new Set([
+  'Inter-Regular.woff2',
+  'Inter-SemiBold.woff2',
+  'Inter-Bold.woff2',
+]);
+
 /**
- * Starts a local loopback HTTP server serving the untouched SynapseMind index.html.
+ * Starts a local loopback HTTP server serving SynapseMind and bundled offline assets.
  * Binding strictly to 127.0.0.1 on a deterministic port keeps the localStorage origin
  * stable across restarts and allows http://localhost:<port> for Google OAuth setup.
  */
@@ -20,8 +27,9 @@ function startLocalServer(rootDir, preferredPort = PREFERRED_PORT) {
   const indexPath = path.join(rootDir, 'index.html');
   const iconPngPath = path.join(rootDir, 'assets', 'icon.png');
   const iconIcoPath = path.join(rootDir, 'assets', 'icon.ico');
+  const fontsDir = path.join(rootDir, 'assets', 'fonts');
 
-  const serveFile = (res, filePath, contentType) => {
+  const serveFile = (res, filePath, contentType, cacheControl = 'no-store') => {
     fs.readFile(filePath, (err, data) => {
       if (err) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -30,7 +38,7 @@ function startLocalServer(rootDir, preferredPort = PREFERRED_PORT) {
       }
       res.writeHead(200, {
         'Content-Type': contentType,
-        'Cache-Control': 'no-store',
+        'Cache-Control': cacheControl,
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(data);
@@ -67,6 +75,19 @@ function startLocalServer(rootDir, preferredPort = PREFERRED_PORT) {
       serveFile(res, iconIcoPath, MIME_TYPES['.ico']);
     } else if (pathname === '/assets/icon.png') {
       serveFile(res, iconPngPath, MIME_TYPES['.png']);
+    } else if (pathname.startsWith('/assets/fonts/')) {
+      const fontName = pathname.slice('/assets/fonts/'.length);
+      if (ALLOWED_FONTS.has(fontName)) {
+        serveFile(
+          res,
+          path.join(fontsDir, fontName),
+          MIME_TYPES['.woff2'],
+          'public, max-age=31536000, immutable'
+        );
+      } else {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not found');
+      }
     } else if (pathname === '/health') {
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',

@@ -1,43 +1,40 @@
 # SynapseMind (Synapse)
 
-Interactive neural knowledge map and spaced-repetition study application, available both as a standalone single-file web app ([`index.html`](index.html)) and as an installable **Windows desktop app** powered by Electron.
+Interactive neural knowledge map and spaced-repetition study application, available both as a standalone web app ([`index.html`](index.html)) and as an installable **Windows desktop app** powered by Electron.
 
-## Windows Desktop App
+## Highlights (`v1.1.0`)
 
-The Windows app wraps [`index.html`](index.html) directly as its single source of truth—so every feature, visual effect, review interval (`[1, 3, 5, 9, 19, 40, 80]` days), Supabase cloud sync, `.ics` export, and Google Calendar setting works identically, with native Windows desktop conveniences:
+### Windows Desktop Pack
+- **Single Windows Setup Installer (`SynapseMind-Setup-1.1.0.exe`):** Standard wizard installer with Desktop & Start Menu shortcuts and clean uninstall (preserving your study data in `%APPDATA%\SynapseMind\`).
+- **System Tray & Launch at Startup:** Minimizes cleanly to the Windows System Tray on close (configurable in `File` or the tray menu), shows live due counts in the tray tooltip/menu, and supports quiet auto-start on Windows login (`--hidden`).
+- **Native Background Daily Reminders:** Fires native Windows Toast Notifications even while minimized to the tray; clicking a notification opens SynapseMind straight into your Review session.
+- **Rolling 30-Day Local Snapshots:** Automatically saves a restore-compatible daily JSON snapshot to `%APPDATA%\SynapseMind\snapshots\synapsemind-YYYY-MM-DD.json` (plus an atomic storage mirror), accessible via `File → Open Daily Snapshots Folder`.
+- **Offline Bundled Font:** Bundles `Inter` (`Regular`, `SemiBold`, `Bold`) locally in `assets/fonts/` for crisp offline rendering.
+- **Built-in Loopback Origin (`http://localhost:45892`):** Keeps `localStorage` consistent across launches and supports registering `http://localhost:45892` for Google Calendar OAuth.
 
-- **Windows installer (`SynapseMind-Setup-1.0.0.exe`)**: Standard wizard installer with Desktop and Start Menu shortcuts and clean uninstall.
-- **Persistent local storage + automatic disk mirror**: Data is stored inside `%APPDATA%\SynapseMind\` and automatically mirrored to `%APPDATA%\SynapseMind\synapsemind-storage-mirror.json` on blur, every 30s, and on close.
-- **Built-in loopback origin (`http://localhost:45892`)**: Keeps `localStorage` consistent across launches and supports adding `http://localhost:45892` as an Authorized JavaScript Origin if using Google Calendar sync.
-- **Native Windows notifications & Save As dialogs**: Configured with Windows `AppUserModelId` (`com.synapsemind.app`) for daily reminders, plus native Save As dialogs for `.json` backups and `.ics` calendar files.
-- **Single-instance lock & window state memory**: Re-focuses the open window if launched twice and restores your last window size and monitor position.
+### Study & UX Pack
+- **Rich Markdown Notes:** Supports headings, bold/italic/strikethrough, inline & fenced code blocks, lists, checklists (`- [ ]` / `- [x]`), blockquotes, and clickable links up to 20,000 characters.
+- **Keyboard Shortcuts & Undo/Redo:**
+  - `Ctrl+N` new topic · `Ctrl+F` search · `Ctrl+R` start review · `F` fit all neurons · `?` shortcuts help
+  - `Space` / `Enter` reveal review answer · `1`–`4` grade (`Forgot`, `Hard`, `Good`, `Easy`)
+  - `Ctrl+Z` / `Ctrl+Y` undo & redo (up to 30 steps for moves, edits, links, grades, deletes, and resets)
+- **True Fit-to-Screen (`⤢`):** Computes the bounding box of visible neurons and centers/zooms cleanly.
+- **Drag-to-Connect (`Shift + drag`):** Hold `Shift` and drag from one neuron to another to connect or disconnect synapses visually.
+- **Focus Mode & Cluster Filters:** Filter the sidebar and canvas by `Due today`, `Unread`, `📌 Main topic`, or `Category`, and toggle `Focus: ON` to dim unrelated neurons around your current selection.
+- **Customizable Review Schedules (`⚙`):** Pick a preset (`Default`, `Exam Cram`, `Long-Term`) or define custom day intervals right inside Settings.
 
-### Run Locally in Development
+## Development & Building
 
 ```bash
 npm install
+npm test
 npm start
 ```
 
-### Build the Windows Installer Locally
+Build the Windows Setup installer locally:
 
 ```bash
-npm install
 npm run build:win
 ```
 
-The installer will be created at:
-
-```text
-dist/SynapseMind-Setup-1.0.0.exe
-```
-
-To build both the installer and a no-install portable `.exe`:
-
-```bash
-npm run build:win:all
-```
-
-### Automated Windows Builds (GitHub Actions)
-
-Run the **Build Windows Installer** workflow (`.github/workflows/build-windows.yml`) manually from GitHub Actions or push a version tag (e.g. `v1.0.0`) to build fresh Windows `.exe` installers on a native `windows-latest` runner.
+Output: `dist/SynapseMind-Setup-1.1.0.exe`. (You can also run `npm run build:portable` if you want a standalone portable `.exe`.)

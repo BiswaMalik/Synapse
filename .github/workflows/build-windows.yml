@@ -28,16 +28,14 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Build Windows Setup (.exe) and Portable (.exe)
-        run: npm run build:win:all
+      - name: Build Windows Setup Installer (.exe)
+        run: npm run build:win
 
-      - name: Upload installer artifacts
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SynapseMind-Windows-Installers
-          path: |
-            dist/SynapseMind-Setup-*.exe
-            dist/SynapseMind-Portable-*.exe
+          name: SynapseMind-Windows-Setup
+          path: dist/SynapseMind-Setup-*.exe
           if-no-files-found: error
 
       - name: Publish Release assets on tag push
@@ -46,11 +44,12 @@ jobs:
         with:
           name: SynapseMind ${{ github.ref_name }} (Windows Desktop App)
           body: |
-            Installable Windows desktop app wrapping SynapseMind (`index.html`) as a native Electron app.
+            Installable Windows desktop app for **SynapseMind**.
 
-            ### Downloads
-            - **SynapseMind-Setup-*.exe** — Standard Windows Setup Wizard installer (Desktop & Start Menu shortcuts, clean Apps & Features uninstaller).
-            - **SynapseMind-Portable-*.exe** — Zero-install portable executable (double-click to run).
-          files: |
-            dist/SynapseMind-Setup-*.exe
-            dist/SynapseMind-Portable-*.exe
+            ### What's Included
+            - **Desktop Pack:** Windows System Tray (minimize-to-tray), Launch at Windows Startup toggle, native background daily review reminders, rolling 30-day local snapshots in `%APPDATA%\SynapseMind\snapshots\`, and offline bundled `Inter` font.
+            - **Study & UX Pack:** Rich Markdown notes (up to 20,000 chars), keyboard shortcuts (`Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Space`, `1–4`, `F`, `?`) + Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), true Fit-to-Screen (`⤢`), `Shift+drag` between neurons to connect/disconnect, Focus Mode & cluster/category filtering, and customizable review interval schedules in Settings (`⚙`).
+
+            ### Install
+            Download and run **`SynapseMind-Setup-*.exe`** below.
+          files: dist/SynapseMind-Setup-*.exe
