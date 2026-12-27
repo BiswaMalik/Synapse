@@ -1,0 +1,60 @@
+{
+  "name": "synapsemind-desktop",
+  "version": "1.0.0",
+  "description": "SynapseMind neural knowledge map and spaced-repetition Windows desktop app",
+  "main": "electron/main.js",
+  "author": "Biswaranjan Mallick",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "build:win": "electron-builder --win nsis --x64",
+    "build:portable": "electron-builder --win portable --x64",
+    "build:win:all": "electron-builder --win nsis portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.synapsemind.app",
+    "productName": "SynapseMind",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "electron/**/*",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "script": "build/installer.nsi",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SynapseMind",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "runAfterFinish": true,
+      "artifactName": "SynapseMind-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "SynapseMind-Portable-${version}.exe"
+    }
+  }
+}
