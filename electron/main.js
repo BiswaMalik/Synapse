@@ -469,7 +469,7 @@ async function createWindow() {
     minHeight: 540,
     title: APP_NAME,
     icon: getAppIconPath(),
-    backgroundColor: '#080c14',
+    backgroundColor: '#090a0d',
     show: false,
     autoHideMenuBar: false,
     webPreferences: {

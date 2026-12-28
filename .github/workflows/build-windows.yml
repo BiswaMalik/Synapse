@@ -46,10 +46,13 @@ jobs:
           body: |
             Installable Windows desktop app for **SynapseMind**.
 
-            ### What's Included
+            ### What's New in v1.2.0
+            - **Premium Theme & Visual Craft:** 3 curated themes (**Obsidian**, **Midnight**, and **Warm Ivory** light mode) selectable from the top toolbar or Settings, frosted-glass floating docks, bespoke inline vector SVG icons, grid-free atmospheric canvas with symmetrically padded pill neuron labels, label-aware Fit-to-Screen framing, upgraded full-width gradient SVG forgetting curve, and flash-free Obsidian startup chrome.
+
+            ### Also Included
             - **Desktop Pack:** Windows System Tray (minimize-to-tray), Launch at Windows Startup toggle, native background daily review reminders, rolling 30-day local snapshots in `%APPDATA%\SynapseMind\snapshots\`, and offline bundled `Inter` font.
-            - **Study & UX Pack:** Rich Markdown notes (up to 20,000 chars), keyboard shortcuts (`Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Space`, `1–4`, `F`, `?`) + Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), true Fit-to-Screen (`⤢`), `Shift+drag` between neurons to connect/disconnect, Focus Mode & cluster/category filtering, and customizable review interval schedules in Settings (`⚙`).
+            - **Study & UX Pack:** Rich Markdown notes (up to 20,000 chars), keyboard shortcuts (`Ctrl+N`, `Ctrl+F`, `Ctrl+R`, `Space`, `1–4`, `F`, `?`) + Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), true Fit-to-Screen (`⤢`), `Shift+drag` between neurons to connect/disconnect, Focus Mode & cluster/category filtering, and customizable review interval schedules in Settings.
 
             ### Install
-            Download and run **`SynapseMind-Setup-*.exe`** below.
+            Download and run **`SynapseMind-Setup-*.exe`** below (your existing study data is automatically preserved when upgrading).
           files: dist/SynapseMind-Setup-*.exe
